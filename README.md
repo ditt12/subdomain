@@ -115,3 +115,6 @@ Menu **Install Panel → 🧹 Uninstall**. Bot login SSH ke VPS, lalu:
 - Cara kerja: bot memasang Node 22 + yarn + **Blueprint**, mengemas repo tema menjadi `.blueprint`, lalu `blueprint -install`. Butuh RAM ±2 GB dan ±5-15 menit. Langkah ini tidak fatal: bila gagal, panel tetap jalan dengan tema bawaan.
 - Tema yang sengaja tidak dimasukkan: NookTheme (fork seluruh panel, GPL, bentrok dengan Blueprint), Techtyl (10 MB, ada modul OAuth/asisten AI/controller PHP, permukaan serangan besar) dan CSS/fork kecil yang tidak berbasis Blueprint. Untuk menambah tema, tambahkan entri `{ id, name, repo, sha, note }` ke `THEMES` setelah Anda memeriksa isinya.
 - Tema dan Blueprint adalah kode pihak ketiga yang jalan di dalam panel; periksa dulu sebelum menambah tema baru. Uninstall ikut menghapus Blueprint (dan Node.js bila "Hapus paket" aktif).
+
+### Pasang Tema (terpisah)
+Menu **Install Panel → 🎨 Pasang Tema** memasang Blueprint + tema di VPS yang sudah punya panel (IP → password → pilih tema, langsung jalan). Tema lain dari daftar yang sudah terpasang otomatis dilepas. Aman diulang.
