@@ -19,7 +19,7 @@ const { Client } = ssh2;
 export const STEPS = ["Cek VPS", "DNS Cloudflare", "Install Panel + Wings", "Buat Node & config Wings", "Import Egg (Node.js, Python)", "Start Wings (node hijau)", "Tema (Blueprint)"];
 export const UN_STEPS = ["Koneksi & deteksi", "Uninstall lewat installer", "Bersihkan sisa & verifikasi"];
 const EGGS = [
-  { file: new URL("./eggs/nodejs-hazeyhosting.json", import.meta.url), nest: "Node.js" },
+  { file: new URL("./eggs/nodejs-moreno.json", import.meta.url), nest: "Node.js" },
   { file: new URL("./eggs/python-generic.json", import.meta.url), nest: "Python" },
 ];
 

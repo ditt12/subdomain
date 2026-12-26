@@ -1,2 +1,2 @@
 python-generic.json: dari https://github.com/parkervcp/eggs (generic/python), lisensi MIT.
-nodejs-hazeyhosting.json: egg HaZeyHosting (lampiran pengguna), default startup diubah ke "npm start".
+nodejs-moreno.json: egg Node.js (lampiran pengguna, dirapikan asyraff), default startup diubah ke "npm start".

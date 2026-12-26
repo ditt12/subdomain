@@ -97,7 +97,7 @@ Tombol **🦅 Install Panel** muncul di menu utama untuk semua user (matikan den
 - Email user disimpan per akun, tidak dibagi antar user.
 
 ### Egg Node.js otomatis
-Setelah node dibuat, bot mengimpor egg **HaZeyHosting Node.js** (`eggs/nodejs-hazeyhosting.json`) ke Nest **Node.js**. Startup default sudah diganti menjadi `npm start` (sebelumnya `node main.js`). Langkah ini tidak fatal: bila gagal, install tetap selesai dan bot memberi peringatan (egg bisa diimpor manual di Admin → Nests → Import Egg). Untuk mengganti egg, timpa file JSON itu.
+Setelah node dibuat, bot mengimpor egg **Node.js** (`eggs/nodejs-moreno.json`) ke Nest **Node.js**. Startup default sudah diganti menjadi `npm start` (sebelumnya `node main.js`). Langkah ini tidak fatal: bila gagal, install tetap selesai dan bot memberi peringatan (egg bisa diimpor manual di Admin → Nests → Import Egg). Untuk mengganti egg, timpa file JSON itu.
 
 ### Uninstall Panel (sampai bersih)
 Menu **Install Panel → 🧹 Uninstall**. Bot login SSH ke VPS, lalu:
@@ -110,7 +110,7 @@ Menu **Install Panel → 🧹 Uninstall**. Bot login SSH ke VPS, lalu:
 ⚠️ **Destruktif dan tidak bisa dibatalkan**: seluruh data server game hilang. Aman diulang bila gagal di tengah. User biasa hanya bisa menghapus record DNS miliknya sendiri; admin semua.
 
 ### Egg Python + tema (Blueprint)
-- Egg yang diimpor otomatis: **HaZeyHosting Node.js** (Nest `Node.js`, startup `npm start`) dan **Python generic** (Nest `Python`, dari parkervcp/eggs, MIT). Sumber ada di `eggs/SOURCES.txt`.
+- Egg yang diimpor otomatis: **Node.js** (Nest `Node.js`, startup `npm start`) dan **Python generic** (Nest `Python`, dari parkervcp/eggs, MIT). Sumber ada di `eggs/SOURCES.txt`.
 - Tema opsional di wizard (langkah "Pilih tema"): **Darkenate**, **Recolor**, **Abyss Purple**. Semuanya MIT, hanya CSS + blade (tanpa PHP controller), dan dipasang dari **commit yang dikunci** (`THEMES` di `ptero.js`). Satu tema aktif sekaligus karena saling menimpa CSS.
 - Cara kerja: bot memasang Node 22 + yarn + **Blueprint**, mengemas repo tema menjadi `.blueprint`, lalu `blueprint -install`. Butuh RAM ±2 GB dan ±5-15 menit. Langkah ini tidak fatal: bila gagal, panel tetap jalan dengan tema bawaan.
 - Tema yang sengaja tidak dimasukkan: NookTheme (fork seluruh panel, GPL, bentrok dengan Blueprint), Techtyl (10 MB, ada modul OAuth/asisten AI/controller PHP, permukaan serangan besar) dan CSS/fork kecil yang tidak berbasis Blueprint. Untuk menambah tema, tambahkan entri `{ id, name, repo, sha, note }` ke `THEMES` setelah Anda memeriksa isinya.
