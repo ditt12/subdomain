@@ -16,10 +16,20 @@ import ssh2 from "ssh2";
 
 const { Client } = ssh2;
 
-export const STEPS = ["Cek VPS", "DNS Cloudflare", "Install Panel + Wings", "Buat Node & config Wings", "Import Egg Node.js", "Start Wings (node hijau)"];
+export const STEPS = ["Cek VPS", "DNS Cloudflare", "Install Panel + Wings", "Buat Node & config Wings", "Import Egg (Node.js, Python)", "Start Wings (node hijau)", "Tema (Blueprint)"];
 export const UN_STEPS = ["Koneksi & deteksi", "Uninstall lewat installer", "Bersihkan sisa & verifikasi"];
-const EGG_FILE = new URL("./eggs/nodejs-hazeyhosting.json", import.meta.url);
-const EGG_NEST = "Node.js";
+const EGGS = [
+  { file: new URL("./eggs/nodejs-hazeyhosting.json", import.meta.url), nest: "Node.js" },
+  { file: new URL("./eggs/python-generic.json", import.meta.url), nest: "Python" },
+];
+
+// Tema gratis (semua MIT, hanya CSS + blade, tanpa PHP controller). Di-pin ke commit tertentu supaya isi yang dipasang tidak berubah diam-diam.
+export const THEMES = [
+  { id: "darkenate", name: "Darkenate", repo: "blueprint-community/extension-darkenate", sha: "0b552ab7a3bf7450a3bb58fe783296ffed0da557", note: "gelap, terinspirasi bloom.host" },
+  { id: "recolor", name: "Recolor", repo: "sp11rum/recolor", sha: "323c7b1f742e8f69708b8905d673c931ac82f099", note: "dark mode klasik" },
+  { id: "abysspurple", name: "Abyss Purple", repo: "fernsehheft/Abyss-Purple", sha: "96563790f623d5db9f3140116e2c1509b707991c", note: "redesain ungu" },
+];
+const BLUEPRINT_RELEASE = "https://github.com/BlueprintFramework/framework/releases/latest/download/release.zip";
 const INSTALLER_CMD = "bash <(curl -s https://pterodactyl-installer.se)";
 
 // ---------- util ----------
@@ -72,7 +82,7 @@ const DENY = [
 ];
 
 // rm/unlink hanya untuk jalur aman; chmod/chown -R hanya untuk jalur milik panel
-const UN_RM_OK = ["/var/www/pterodactyl", "/etc/pterodactyl", "/var/lib/pterodactyl", "/var/log/pterodactyl", "/run/wings", "/usr/local/bin/wings", "/etc/systemd/system/wings.service", "/etc/systemd/system/pteroq.service", "/etc/logrotate.d/wings", "/etc/nginx/sites-enabled/pterodactyl.conf", "/etc/nginx/sites-available/pterodactyl.conf", "/etc/nginx/conf.d/pterodactyl.conf", "/var/log/nginx/pterodactyl", "/etc/php-fpm.d/www-pterodactyl.conf"];
+const UN_RM_OK = ["/var/www/pterodactyl", "/etc/pterodactyl", "/var/lib/pterodactyl", "/var/log/pterodactyl", "/run/wings", "/usr/local/bin/wings", "/usr/local/bin/blueprint", "/etc/systemd/system/wings.service", "/etc/systemd/system/pteroq.service", "/etc/logrotate.d/wings", "/etc/nginx/sites-enabled/pterodactyl.conf", "/etc/nginx/sites-available/pterodactyl.conf", "/etc/nginx/conf.d/pterodactyl.conf", "/var/log/nginx/pterodactyl", "/etc/php-fpm.d/www-pterodactyl.conf"];
 const UN_FRAG = /\bdocker\s+(rm|rmi|network\s+rm|volume\s+rm|stop)\b|\bDROP\s+(DATABASE|USER)\s+(IF\s+EXISTS\s+)?[`'"]?(panel|pterodactyl\w*)[`'"]?(@[`'"]?[\w.%]+[`'"]?)?/gi;
 
 function checkSegment(seg, extraRm = []) {
@@ -644,13 +654,13 @@ export async function installStack(o, hooks = {}) {
     cancelled();
     let eggId = null, warn = null;
     try {
-      const eggName = EGG_NAME();
+      const eggNames = EGG_NAMES();
       await guarded(4, {
-        name: "Import Egg Node.js",
-        command: "php artisan (EggImporterService) egg " + eggName,
+        name: "Import Egg Node.js + Python",
+        command: "php artisan (EggImporterService) egg " + eggNames.join(", "),
         exec: () => run(eggImportScript(), { timeoutMs: 3 * 60_000 }),
         verify: async () => {
-          const r = await run(verifyEggScript(eggName), { timeoutMs: 60_000, onLine: () => {} });
+          const r = await run(verifyEggScript(eggNames), { timeoutMs: 60_000, onLine: () => {} });
           const m = r.out.match(/EGG_OK=(\d+)/);
           if (m) eggId = m[1];
           return { ok: !!m, out: r.out };
@@ -658,7 +668,7 @@ export async function installStack(o, hooks = {}) {
       });
     } catch (e) {
       if (/Dibatalkan/.test(e.message)) throw e;
-      warn = `Egg Node.js gagal diimpor otomatis: ${String(e.message).split("\n")[0]}`;
+      warn = `Egg gagal diimpor otomatis: ${String(e.message).split("\n")[0]}`;
       log(warn);
       h.step(4, "fail", "bisa diimpor manual di Admin → Nests → Import Egg");
     }
@@ -675,7 +685,38 @@ export async function installStack(o, hooks = {}) {
       },
     });
 
-    return { ok: true, ip, nodeId: ctx.nodeId, eggId, warn, transcript: transcript.join("\n") };
+    // ===== 7. Tema via Blueprint (opsional, tidak fatal) =====
+    cancelled();
+    let theme = null;
+    const th = THEMES.find((t) => t.id === o.theme);
+    if (!th) {
+      h.step(6, "ok", "dilewati");
+    } else {
+      try {
+        await guarded(6, {
+          name: `Blueprint + tema ${th.name}`,
+          command: `blueprint.sh + blueprint -install ${th.id}`,
+          exec: async () => {
+            const b = await run(blueprintInstallScript(), { timeoutMs: 40 * 60_000 });
+            if (!/BLUEPRINT_OK/.test(b.out)) return b;
+            return run(themeInstallScript(th), { timeoutMs: 20 * 60_000 });
+          },
+          verify: async () => {
+            const r = await run(verifyThemeScript(th), { timeoutMs: 60_000, onLine: () => {} });
+            return { ok: /THEME_OK/.test(r.out), out: r.out };
+          },
+        });
+        theme = th.name;
+        h.step(6, "ok", th.name);
+      } catch (e) {
+        if (/Dibatalkan/.test(e.message)) throw e;
+        warn = [warn, `Tema ${th.name} gagal dipasang: ${String(e.message).split("\n")[0]}`].filter(Boolean).join("\n");
+        log(`Tema gagal: ${e.message}`);
+        h.step(6, "fail", "panel tetap berfungsi dengan tema bawaan");
+      }
+    }
+
+    return { ok: true, ip, nodeId: ctx.nodeId, eggId, theme, warn, transcript: transcript.join("\n") };
   } catch (e) {
     const msg = e.message || String(e);
     h.fail(msg);
@@ -687,7 +728,7 @@ export async function installStack(o, hooks = {}) {
 }
 
 // ---------- Import egg Node.js ----------
-const EGG_NAME = () => JSON.parse(fs.readFileSync(EGG_FILE, "utf8")).name;
+const EGG_NAMES = () => EGGS.map((e) => JSON.parse(fs.readFileSync(e.file, "utf8")).name);
 const EGG_PHP = String.raw`<?php
 use Illuminate\Http\UploadedFile;
 use Pterodactyl\Models\Nest;
@@ -697,38 +738,117 @@ use Pterodactyl\Services\Nests\NestCreationService;
 require '/var/www/pterodactyl/vendor/autoload.php';
 $app = require '/var/www/pterodactyl/bootstrap/app.php';
 $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
-$path = $argv[1];
-$eggName = json_decode(file_get_contents($path), true)['name'];
-$nest = Nest::query()->where('name', $argv[2])->first();
-if (!$nest) {
-    $nest = $app->make(NestCreationService::class)->handle(['name' => $argv[2], 'description' => 'Node.js / JavaScript']);
+// argumen berpasangan: <file egg> <nama nest> ...
+for ($i = 1; $i + 1 < $argc; $i += 2) {
+    $path = $argv[$i];
+    $nestName = $argv[$i + 1];
+    $eggName = json_decode(file_get_contents($path), true)['name'];
+    $nest = Nest::query()->where('name', $nestName)->first();
+    if (!$nest) {
+        $nest = $app->make(NestCreationService::class)->handle(['name' => $nestName, 'description' => $nestName]);
+    }
+    $exists = Egg::query()->where('nest_id', $nest->id)->where('name', $eggName)->first();
+    if ($exists) { echo "EGG_OK=" . $exists->id . "\n"; continue; }
+    $file = new UploadedFile($path, 'egg.json', 'application/json', null, true);
+    $egg = $app->make(EggImporterService::class)->handle($file, $nest->id);
+    echo "EGG_OK=" . $egg->id . "\n";
 }
-$exists = Egg::query()->where('nest_id', $nest->id)->where('name', $eggName)->first();
-if ($exists) { echo "EGG_OK=" . $exists->id . "\n"; exit(0); }
-$file = new UploadedFile($path, 'egg.json', 'application/json', null, true);
-$egg = $app->make(EggImporterService::class)->handle($file, $nest->id);
-echo "EGG_OK=" . $egg->id . "\n";
 `;
 
 export function eggImportScript() {
-  const egg = fs.readFileSync(EGG_FILE).toString("base64");
   const php = Buffer.from(EGG_PHP).toString("base64");
+  const files = EGGS.map((e, i) => `echo '${fs.readFileSync(e.file).toString("base64")}' | base64 -d > "$W/egg${i}.json"`).join("\n");
+  const args = EGGS.map((e, i) => `"$W/egg${i}.json" ${shq(e.nest)}`).join(" ");
   return `set -e
 W=$(mktemp -d); chmod 755 "$W"
-echo '${egg}' | base64 -d > "$W/egg.json"
+${files}
 echo '${php}' | base64 -d > "$W/imp.php"
-chmod 644 "$W/egg.json" "$W/imp.php"
+chmod 644 "$W"/*
 OWNER=$(stat -c %U /var/www/pterodactyl/artisan)
 cd /var/www/pterodactyl
-runuser -u "$OWNER" -- php "$W/imp.php" "$W/egg.json" ${shq(EGG_NEST)}
+runuser -u "$OWNER" -- php "$W/imp.php" ${args}
 rm -rf "$W"
 `;
 }
 
-export function verifyEggScript(name) {
+// semua egg harus ada; mencetak EGG_OK=<id terkecil> bila lengkap
+export function verifyEggScript(names) {
+  const list = (Array.isArray(names) ? names : [names]).map((n) => shq(n)).join(",");
+  const n = Array.isArray(names) ? new Set(names).size : 1;
   return `DBC=$(command -v mariadb || command -v mysql)
-ID=$($DBC -N -e "SELECT id FROM panel.eggs WHERE name=${shq(name).replace(/"/g, '\\"')} LIMIT 1" 2>/dev/null | head -1)
-[ -n "$ID" ] && echo "EGG_OK=$ID" || echo "EGG_MISSING"
+ID=$($DBC -N -e "SELECT IF(COUNT(DISTINCT name)=${n}, MIN(id), '') FROM panel.eggs WHERE name IN (${list})" 2>/dev/null | head -1)
+[ -n "$ID" ] && [ "$ID" != "NULL" ] && echo "EGG_OK=$ID" || echo "EGG_MISSING"
+`;
+}
+
+// ---------- Blueprint + tema ----------
+export function blueprintInstallScript() {
+  return `set -euo pipefail
+export LC_ALL=C DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a
+. /etc/os-release
+cd /var/www/pterodactyl
+OWNER=$(stat -c %U artisan)
+GRP=$(stat -c %G artisan)
+if [ -x /usr/local/bin/blueprint ] && [ -d .blueprint ]; then echo "Blueprint sudah terpasang"; echo BLUEPRINT_OK; exit 0; fi
+MEM=$(awk '/MemTotal/{printf "%d",$2/1024}' /proc/meminfo)
+[ "$MEM" -lt 1800 ] && echo "PERINGATAN: RAM $MEM MB, build Blueprint butuh sekitar 2 GB (aktifkan swap bila gagal)"
+case "$ID" in
+  ubuntu|debian)
+    apt-get update -qq
+    apt-get install -y -qq ca-certificates curl gnupg unzip git wget zip
+    mkdir -p /etc/apt/keyrings
+    curl -fsSL https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key | gpg --dearmor --yes -o /etc/apt/keyrings/nodesource.gpg
+    echo "deb [signed-by=/etc/apt/keyrings/nodesource.gpg] https://deb.nodesource.com/node_22.x nodistro main" > /etc/apt/sources.list.d/nodesource.list
+    apt-get update -qq
+    apt-get install -y -qq nodejs
+    ;;
+  rocky|almalinux)
+    dnf install -y -q unzip git wget zip curl
+    dnf module reset -y nodejs >/dev/null 2>&1 || true
+    dnf module enable -y nodejs:22 >/dev/null 2>&1 || true
+    dnf install -y -q nodejs
+    ;;
+  *) echo "OS $ID tidak didukung untuk Blueprint"; exit 1 ;;
+esac
+node -v
+command -v yarn >/dev/null 2>&1 || npm i -g yarn
+T=$(mktemp -d)
+curl -fsSL ${shq(BLUEPRINT_RELEASE)} -o "$T/release.zip"
+unzip -qo "$T/release.zip" -d /var/www/pterodactyl
+rm -rf "$T"
+cat > .blueprintrc <<RC
+WEBUSER="$OWNER"
+OWNERSHIP="$OWNER:$GRP"
+USERSHELL="/bin/bash"
+RC
+chmod +x blueprint.sh
+bash blueprint.sh </dev/null
+[ -x /usr/local/bin/blueprint ] && echo BLUEPRINT_OK
+`;
+}
+
+export function themeInstallScript(th) {
+  if (!/^[a-z0-9]+$/.test(th.id) || !/^[\w.-]+\/[\w.-]+$/.test(th.repo) || !/^[0-9a-f]{40}$/.test(th.sha)) throw new Error("definisi tema tidak valid");
+  return `set -euo pipefail
+cd /var/www/pterodactyl
+T=$(mktemp -d)
+curl -fsSL https://codeload.github.com/${th.repo}/tar.gz/${th.sha} -o "$T/t.tgz"
+mkdir "$T/src"
+tar xzf "$T/t.tgz" -C "$T/src" --strip-components=1
+[ -f "$T/src/conf.yml" ] || { echo "conf.yml tidak ada di repo tema"; exit 1; }
+rm -f ${th.id}.blueprint
+(cd "$T/src" && zip -qr /var/www/pterodactyl/${th.id}.blueprint . -x '.git/*')
+rm -rf "$T"
+blueprint -install ${th.id} </dev/null
+rm -f ${th.id}.blueprint
+echo THEME_INSTALLED
+`;
+}
+
+export function verifyThemeScript(th) {
+  return `cd /var/www/pterodactyl 2>/dev/null || { echo THEME_MISSING; exit 0; }
+F=.blueprint/extensions/blueprint/private/db/installed_extensions
+if [ -f "$F" ] && tr '|,' '\\n\\n' < "$F" | grep -qx ${shq(th.id)}; then echo THEME_OK; else echo THEME_MISSING; fi
 `;
 }
 
@@ -760,7 +880,7 @@ if command -v docker >/dev/null 2>&1; then
   docker images -q --filter "reference=ghcr.io/pterodactyl/*" --filter "reference=ghcr.io/parkervcp/*" --filter "reference=quay.io/pterodactyl/*" | sort -u | xargs -r docker rmi -f 2>/dev/null || true
 fi
 rm -rf /var/www/pterodactyl /etc/pterodactyl /var/lib/pterodactyl /var/log/pterodactyl /run/wings
-rm -f /usr/local/bin/wings /etc/systemd/system/wings.service /etc/systemd/system/pteroq.service /etc/logrotate.d/wings
+rm -f /usr/local/bin/wings /usr/local/bin/blueprint /etc/systemd/system/wings.service /etc/systemd/system/pteroq.service /etc/logrotate.d/wings
 rm -f /etc/nginx/sites-enabled/pterodactyl.conf /etc/nginx/sites-available/pterodactyl.conf /etc/nginx/conf.d/pterodactyl.conf /etc/php-fpm.d/www-pterodactyl.conf
 rm -f /var/log/nginx/pterodactyl.*
 crontab -l 2>/dev/null | grep -v 'pterodactyl' | crontab - 2>/dev/null || true
@@ -773,17 +893,17 @@ rm -rf /etc/letsencrypt/live/${n} /etc/letsencrypt/archive/${n} /etc/letsencrypt
 ${purge ? `case "$ID" in
   ubuntu|debian)
     systemctl disable --now nginx mariadb redis-server redis docker containerd 2>/dev/null || true
-    apt-get purge -y 'nginx*' 'php*' 'mariadb*' 'redis*' docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin certbot python3-certbot-nginx 2>&1 | tail -n 5 || true
+    apt-get purge -y 'nginx*' 'php*' 'mariadb*' 'redis*' nodejs docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin certbot python3-certbot-nginx 2>&1 | tail -n 5 || true
     apt-get autoremove -y --purge 2>&1 | tail -n 2 || true
     rm -f /etc/apt/sources.list.d/*mariadb* /etc/apt/sources.list.d/*sury* /etc/apt/sources.list.d/*docker* /etc/apt/sources.list.d/*redis* /etc/apt/sources.list.d/*php*
-    rm -f /etc/apt/keyrings/docker.* /etc/apt/trusted.gpg.d/*sury* /usr/share/keyrings/*redis* /usr/share/keyrings/*sury*
+    rm -f /etc/apt/sources.list.d/nodesource.* /etc/apt/keyrings/nodesource.gpg /etc/apt/keyrings/docker.* /etc/apt/trusted.gpg.d/*sury* /usr/share/keyrings/*redis* /usr/share/keyrings/*sury*
     ;;
   rocky|almalinux)
     systemctl disable --now nginx mariadb redis docker containerd 2>/dev/null || true
-    dnf remove -y nginx 'php*' 'mariadb*' redis docker-ce docker-ce-cli containerd.io certbot python3-certbot-nginx 2>&1 | tail -n 5 || true
+    dnf remove -y nginx 'php*' 'mariadb*' redis nodejs docker-ce docker-ce-cli containerd.io certbot python3-certbot-nginx 2>&1 | tail -n 5 || true
     ;;
 esac
-rm -rf /var/lib/mysql /etc/mysql /var/lib/docker /var/lib/containerd /var/lib/redis /etc/docker /etc/nginx` : ""}
+rm -rf /usr/lib/node_modules /var/lib/mysql /etc/mysql /var/lib/docker /var/lib/containerd /var/lib/redis /etc/docker /etc/nginx` : ""}
 systemctl daemon-reload
 ${purge ? "" : "systemctl reload nginx 2>/dev/null || true"}
 echo CLEANUP_DONE
@@ -793,7 +913,7 @@ echo CLEANUP_DONE
 export function verifyCleanScript({ purge = false, certNames = [] } = {}) {
   const certs = certNames.filter((n) => /^[A-Za-z0-9._-]+$/.test(n));
   return `BAD=""
-for d in /var/www/pterodactyl /etc/pterodactyl /var/lib/pterodactyl /var/log/pterodactyl /usr/local/bin/wings /etc/systemd/system/wings.service /etc/systemd/system/pteroq.service /etc/nginx/sites-enabled/pterodactyl.conf /etc/nginx/sites-available/pterodactyl.conf /etc/nginx/conf.d/pterodactyl.conf; do
+for d in /var/www/pterodactyl /etc/pterodactyl /var/lib/pterodactyl /var/log/pterodactyl /usr/local/bin/wings /usr/local/bin/blueprint /etc/systemd/system/wings.service /etc/systemd/system/pteroq.service /etc/nginx/sites-enabled/pterodactyl.conf /etc/nginx/sites-available/pterodactyl.conf /etc/nginx/conf.d/pterodactyl.conf; do
   [ -e "$d" ] && BAD="$BAD $d"
 done
 if command -v docker >/dev/null 2>&1; then
@@ -804,7 +924,7 @@ if [ -n "$DBC" ] && $DBC -N -e "SHOW DATABASES LIKE 'panel'" 2>/dev/null | grep 
 ss -tln 2>/dev/null | grep -qE ':(8080|2022)\\s' && BAD="$BAD port-8080/2022"
 crontab -l 2>/dev/null | grep -q pterodactyl && BAD="$BAD cron"
 ${certs.map((n) => `[ -e /etc/letsencrypt/live/${n} ] && BAD="$BAD cert:${n}"`).join("\n")}
-${purge ? `for b in nginx mariadb-server docker-ce redis-server; do dpkg -s $b >/dev/null 2>&1 && BAD="$BAD pkg:$b"; done
+${purge ? `for b in nginx mariadb-server docker-ce redis-server nodejs; do dpkg -s $b >/dev/null 2>&1 && BAD="$BAD pkg:$b"; done
 [ -d /var/lib/mysql ] && BAD="$BAD /var/lib/mysql"` : ""}
 if [ -z "$BAD" ]; then echo VERIFY_CLEAN; else echo "VERIFY_DIRTY:$BAD"; systemctl list-units --all 2>/dev/null | grep -E 'wings|pteroq' | head -n 5; fi
 `;
@@ -877,4 +997,4 @@ export async function uninstallStack(o, hooks = {}) {
 }
 
 // untuk pengujian
-export const _scripts = { PREFLIGHT, verifyInstallScript, nodeSetupScript, verifyNodeScript, wingsHealthScript, eggImportScript, verifyEggScript, cleanupScript, verifyCleanScript, detectScript, EGG_PHP };
+export const _scripts = { PREFLIGHT, verifyInstallScript, nodeSetupScript, verifyNodeScript, wingsHealthScript, eggImportScript, verifyEggScript, blueprintInstallScript, themeInstallScript, verifyThemeScript, cleanupScript, verifyCleanScript, detectScript, EGG_PHP };

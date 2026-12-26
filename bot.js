@@ -8,7 +8,7 @@ import crypto from "node:crypto";
 import express from "express";
 import { Bot, InlineKeyboard, InputFile, webhookCallback } from "grammy";
 import { MongoClient, ObjectId } from "mongodb";
-import { installStack, uninstallStack, STEPS as PT_STEPS, UN_STEPS, randPass } from "./ptero.js";
+import { installStack, uninstallStack, STEPS as PT_STEPS, UN_STEPS, THEMES, randPass } from "./ptero.js";
 import { createGemini } from "./gemini.js";
 
 // ---------- Muat konfigurasi ----------
@@ -253,7 +253,7 @@ function styleFor(cd, text) {
   if (cd === "noop") return "link";
   if (/^✖/.test(text)) return "danger";
   if (/^(x:|xy:|a:dry:|a:dr:|a:dom:del$|a:ban$|a:emoji:reset$|a:pt:stop$|a:pt:keydel$|a:pt:wipe$|a:pt:ungo$)/.test(cd)) return "danger";
-  if (/^(c:start$|c:ok$|c:rand$|c:d:|c:t:|s:|e:|a:dom:add$|a:emoji:add$|a:emoji:on$|a:emoji:auto$|a:tok$|a:unban$|a:rich$|a:diag$|a:stats$|a:find$|a:pt:go$|a:pt:new$|a:pt:key$|a:pt:d:|a:pt:em:)/.test(cd)) return "success";
+  if (/^(c:start$|c:ok$|c:rand$|c:d:|c:t:|s:|e:|a:dom:add$|a:emoji:add$|a:emoji:on$|a:emoji:auto$|a:tok$|a:unban$|a:rich$|a:diag$|a:stats$|a:find$|a:pt:go$|a:pt:new$|a:pt:key$|a:pt:d:|a:pt:em:|a:pt:th:)/.test(cd)) return "success";
   return "primary";
 }
 
@@ -1705,7 +1705,7 @@ const ptAccess = async (ctx) => {
   await ctx.answerCallbackQuery({ text: "Fitur Install Panel sedang dinonaktifkan", show_alert: true }).catch(() => {});
   return false;
 };
-const PT_PREV = { pt_pass: "pt_host", pt_domain: "pt_pass", pt_name: "pt_domain", pt_node: "pt_name", pt_email: "pt_node", pt_confirm: "pt_email", pt_unconfirm: "pt_pass" };
+const PT_PREV = { pt_pass: "pt_host", pt_domain: "pt_pass", pt_name: "pt_domain", pt_node: "pt_name", pt_email: "pt_node", pt_theme: "pt_email", pt_confirm: "pt_theme", pt_unconfirm: "pt_pass" };
 const EMAIL_RE = /^[^\s@]{1,64}@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/;
 const ptKbBack = (extra) => { const kb = new InlineKeyboard(); extra?.(kb); return kb.text("⬅️ Kembali", "a:pt:back").text("✖ Batal", "a:pt"); };
 const fmtDur = (ms) => { const s = Math.floor(ms / 1000); return `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`; };
@@ -1780,6 +1780,16 @@ async function showPtStep(ctx, s, err) {
       head: ["Pilihan", "Nilai"], data: [["Panel", `${pt.name}.${pt.domain}`], ["Node", `${pt.node}.${pt.domain}`]],
     }, ptKbBack((kb) => saved && kb.text(`✅ ${saved}`, "a:pt:em:last").row()));
   }
+  if (s.step === "pt_theme") {
+    const kb = new InlineKeyboard();
+    THEMES.forEach((t) => kb.text(t.name, `a:pt:th:${t.id}`).row());
+    return screen(ctx, {
+      intro: `${e}🎨 Pilih <b>tema panel</b> (opsional, dipasang lewat Blueprint)`,
+      head: ["Tema", "Keterangan"],
+      data: [["Tanpa tema", "tema bawaan Pterodactyl, paling cepat"], ...THEMES.map((t) => [t.name, t.note])],
+      outro: "Semua tema gratis (MIT), hanya CSS/tampilan, dipasang dari commit yang dikunci. Hanya satu tema aktif sekaligus. Blueprint menambah ±5-15 menit dan butuh RAM ±2 GB. Kalau gagal, panel tetap jalan dengan tema bawaan.",
+    }, kb.text("⏭ Tanpa tema", "a:pt:th:none").row().text("⬅️ Kembali", "a:pt:back").text("✖ Batal", "a:pt"));
+  }
   if (s.step === "pt_unconfirm") {
     const recs = await ptUnRecords(pt.host, s._id);
     return screen(ctx, {
@@ -1804,6 +1814,8 @@ async function showPtStep(ctx, s, err) {
         ["Panel", `https://${pt.name}.${pt.domain}`],
         ["Node (Wings)", `${pt.node}.${pt.domain}:8080`],
         ["Admin panel", `admin / ${pt.email} (password acak, ditampilkan di akhir)`],
+        ["Tema", THEMES.find((t) => t.id === pt.theme)?.name || "tanpa tema"],
+        ["Egg", "Node.js (npm start) + Python generic"],
         ["Zona waktu", PT_TZ],
         ["Gemini AI", geminiKey ? "aktif" : "tidak aktif"],
       ],
@@ -1875,7 +1887,7 @@ async function ptText(ctx, s, text) {
   if (s.step === "pt_email") {
     if (!EMAIL_RE.test(text) || text.length > 191) return showPtStep(ctx, s, "Email tidak valid.");
     await settings.updateOne({ _id: `pt_email:${uid}` }, { $set: { value: text } }, { upsert: true });
-    await setSess(uid, { pt: { ...pt, email: text }, step: "pt_confirm" });
+    await setSess(uid, { pt: { ...pt, email: text }, step: "pt_theme" });
     return showPtStep(ctx, await getSess(uid));
   }
 }
@@ -1958,7 +1970,7 @@ async function ptStart(ctx) {
 
   (async () => {
     const res = await installStack(
-      { host: pt.host, port: pt.port, username: "root", ...cred, ...creds, fqdn, nodeFqdn, email: pt.email, tz: PT_TZ, gemini, prepareDns, signal: abort.signal },
+      { host: pt.host, port: pt.port, username: "root", ...cred, ...creds, fqdn, nodeFqdn, email: pt.email, theme: pt.theme, tz: PT_TZ, gemini, prepareDns, signal: abort.signal },
       {
         step: (i, st, n) => {
           const x = job.steps[i];
@@ -1984,7 +1996,7 @@ async function ptStart(ctx) {
     const kbEnd = new InlineKeyboard().text("🧾 Log", "a:pt:log").text("🏠 Menu", "m:home");
     if (res.ok) {
       await ptInstalls.updateOne({ _id: job.attempt }, { $set: { ok: true, nodeId: res.nodeId, endedAt: new Date() } }).catch(() => {});
-      await ctx.api.sendMessage(job.chat, `✅ <b>Panel siap dipakai</b>\n\n${credTxt}\n🟢 Node: <code>${esc(nodeFqdn)}</code> (id ${esc(res.nodeId || "?")}) terhubung, Wings berjalan\n🗄 DB: <code>panel</code> / <code>pterodactyl</code> / <tg-spoiler>${creds.dbPass}</tg-spoiler>\n📦 Alokasi port 25565-25664 sudah ada\n${res.eggId ? "🥚 Egg <b>HaZeyHosting Node.js</b> sudah diimpor (Nest Node.js), startup default <code>npm start</code>" : `⚠️ ${esc(res.warn || "Egg belum diimpor")}`}\n\nSimpan password, lalu hapus pesan ini.`, {
+      await ctx.api.sendMessage(job.chat, `✅ <b>Panel siap dipakai</b>\n\n${credTxt}\n🟢 Node: <code>${esc(nodeFqdn)}</code> (id ${esc(res.nodeId || "?")}) terhubung, Wings berjalan\n🗄 DB: <code>panel</code> / <code>pterodactyl</code> / <tg-spoiler>${creds.dbPass}</tg-spoiler>\n📦 Alokasi port 25565-25664 sudah ada\n${res.eggId ? "🥚 Egg sudah diimpor: <b>HaZeyHosting Node.js</b> (startup <code>npm start</code>) dan <b>Python generic</b>" : "⚠️ Egg belum diimpor, impor manual di Admin → Nests → Import Egg"}${res.theme ? `\n🎨 Tema <b>${esc(res.theme)}</b> terpasang (Blueprint)` : ""}${res.warn ? `\n⚠️ ${esc(res.warn)}` : ""}\n\nSimpan password, lalu hapus pesan ini.`, {
         parse_mode: "HTML", reply_markup: new InlineKeyboard().url("🌐 Buka Panel", `https://${fqdn}`).row().text("🗑 Hapus pesan ini", "a:pt:wipe").row().text("🧾 Log", "a:pt:log").text("🏠 Menu", "m:home"),
       });
     } else {
@@ -2111,7 +2123,15 @@ ptOnly("a:pt:em:last", async (ctx) => {
   const s = await getSess(ctx.from.id);
   const email = (await settings.findOne({ _id: `pt_email:${ctx.from.id}` }))?.value;
   if (s?.step !== "pt_email" || !email) return;
-  await setSess(ctx.from.id, { pt: { ...s.pt, email }, step: "pt_confirm" });
+  await setSess(ctx.from.id, { pt: { ...s.pt, email }, step: "pt_theme" });
+  await showPtStep(ctx, await getSess(ctx.from.id));
+});
+ptOnly(/^a:pt:th:(\w+)$/, async (ctx) => {
+  const s = await getSess(ctx.from.id);
+  if (s?.step !== "pt_theme") return;
+  const id = ctx.match[1];
+  if (id !== "none" && !THEMES.some((t) => t.id === id)) return;
+  await setSess(ctx.from.id, { pt: { ...s.pt, theme: id === "none" ? null : id }, step: "pt_confirm" });
   await showPtStep(ctx, await getSess(ctx.from.id));
 });
 ptOnly("a:pt:go", ptStart);

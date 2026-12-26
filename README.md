@@ -108,3 +108,10 @@ Menu **Install Panel → 🧹 Uninstall**. Bot login SSH ke VPS, lalu:
 5. Record DNS yang dibuat bot untuk VPS itu ikut dihapus dari Cloudflare, dan kuota install dikembalikan.
 
 ⚠️ **Destruktif dan tidak bisa dibatalkan**: seluruh data server game hilang. Aman diulang bila gagal di tengah. User biasa hanya bisa menghapus record DNS miliknya sendiri; admin semua.
+
+### Egg Python + tema (Blueprint)
+- Egg yang diimpor otomatis: **HaZeyHosting Node.js** (Nest `Node.js`, startup `npm start`) dan **Python generic** (Nest `Python`, dari parkervcp/eggs, MIT). Sumber ada di `eggs/SOURCES.txt`.
+- Tema opsional di wizard (langkah "Pilih tema"): **Darkenate**, **Recolor**, **Abyss Purple**. Semuanya MIT, hanya CSS + blade (tanpa PHP controller), dan dipasang dari **commit yang dikunci** (`THEMES` di `ptero.js`). Satu tema aktif sekaligus karena saling menimpa CSS.
+- Cara kerja: bot memasang Node 22 + yarn + **Blueprint**, mengemas repo tema menjadi `.blueprint`, lalu `blueprint -install`. Butuh RAM ±2 GB dan ±5-15 menit. Langkah ini tidak fatal: bila gagal, panel tetap jalan dengan tema bawaan.
+- Tema yang sengaja tidak dimasukkan: NookTheme (fork seluruh panel, GPL, bentrok dengan Blueprint), Techtyl (10 MB, ada modul OAuth/asisten AI/controller PHP, permukaan serangan besar) dan CSS/fork kecil yang tidak berbasis Blueprint. Untuk menambah tema, tambahkan entri `{ id, name, repo, sha, note }` ke `THEMES` setelah Anda memeriksa isinya.
+- Tema dan Blueprint adalah kode pihak ketiga yang jalan di dalam panel; periksa dulu sebelum menambah tema baru. Uninstall ikut menghapus Blueprint (dan Node.js bila "Hapus paket" aktif).
