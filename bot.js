@@ -8,7 +8,7 @@ import crypto from "node:crypto";
 import express from "express";
 import { Bot, InlineKeyboard, InputFile, webhookCallback } from "grammy";
 import { MongoClient, ObjectId } from "mongodb";
-import { installStack, uninstallStack, themeStack, STEPS as PT_STEPS, UN_STEPS, THEME_STEPS, THEMES, randPass } from "./ptero.js";
+import { installStack, uninstallStack, themeStack, themeRemoveStack, STEPS as PT_STEPS, UN_STEPS, THEME_STEPS, THEME_RM_STEPS, THEMES, randPass } from "./ptero.js";
 import { createGemini } from "./gemini.js";
 
 // ---------- Muat konfigurasi ----------
@@ -252,7 +252,7 @@ const idFor = (ch) => iconVia(ch)?.id || null;
 function styleFor(cd, text) {
   if (cd === "noop") return "link";
   if (/^✖/.test(text)) return "danger";
-  if (/^(x:|xy:|a:dry:|a:dr:|a:dom:del$|a:ban$|a:emoji:reset$|a:pt:stop$|a:pt:keydel$|a:pt:wipe$|a:pt:ungo$)/.test(cd)) return "danger";
+  if (/^(x:|xy:|a:dry:|a:dr:|a:dom:del$|a:ban$|a:emoji:reset$|a:pt:stop$|a:pt:keydel$|a:pt:wipe$|a:pt:ungo$|a:pt:trgo$)/.test(cd)) return "danger";
   if (/^(c:start$|c:ok$|c:rand$|c:d:|c:t:|s:|e:|a:dom:add$|a:emoji:add$|a:emoji:on$|a:emoji:auto$|a:tok$|a:unban$|a:rich$|a:diag$|a:stats$|a:find$|a:pt:go$|a:pt:new$|a:pt:key$|a:pt:d:|a:pt:em:|a:pt:th:|a:pt:tp:)/.test(cd)) return "success";
   return "primary";
 }
@@ -670,12 +670,14 @@ bot.use(async (ctx, next) => {
 });
 
 // ---------- Menu utama ----------
+const SCRIPT_URL = process.env.SCRIPT_URL || "https://github.com/ditt12/subdomain";
 function homeKb(uid) {
   const kb = new InlineKeyboard()
     .text("➕ Buat Subdomain", "c:start").row()
     .text("📋 Subdomain Saya", "l:0").row()
     .text("🌐 Domain", "dm").text("❓ Bantuan", "hp");
   if (ptPublic || isAdmin(uid)) kb.row().text("🦅 Install Panel", "a:pt");
+  kb.row().url("📦 Script GitHub", SCRIPT_URL);
   if (isAdmin(uid)) kb.row().text("🛠 Admin", "a:menu");
   return kb;
 }
@@ -1705,7 +1707,7 @@ const ptAccess = async (ctx) => {
   await ctx.answerCallbackQuery({ text: "Fitur Install Panel sedang dinonaktifkan", show_alert: true }).catch(() => {});
   return false;
 };
-const PT_PREV = { pt_pass: "pt_host", pt_domain: "pt_pass", pt_name: "pt_domain", pt_node: "pt_name", pt_email: "pt_node", pt_theme: "pt_email", pt_confirm: "pt_theme", pt_unconfirm: "pt_pass", pt_thpick: "pt_pass" };
+const PT_PREV = { pt_pass: "pt_host", pt_domain: "pt_pass", pt_name: "pt_domain", pt_node: "pt_name", pt_email: "pt_node", pt_theme: "pt_email", pt_confirm: "pt_theme", pt_unconfirm: "pt_pass", pt_thpick: "pt_pass", pt_trconfirm: "pt_pass" };
 const EMAIL_RE = /^[^\s@]{1,64}@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/;
 const ptKbBack = (extra) => { const kb = new InlineKeyboard(); extra?.(kb); return kb.text("⬅️ Kembali", "a:pt:back").text("✖ Batal", "a:pt"); };
 const fmtDur = (ms) => { const s = Math.floor(ms / 1000); return `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`; };
@@ -1715,7 +1717,8 @@ async function ptPanel(ctx) {
   const last = ptLast.get(uid);
   const kb = new InlineKeyboard();
   if (ptJobs.has(uid)) kb.text("⛔ Hentikan Install", "a:pt:stop").row();
-  else kb.text("🚀 Mulai Install", "a:pt:new").text("🧹 Uninstall", "a:pt:un").row().text("🎨 Pasang Tema", "a:pt:tm").row();
+  else kb.text("🚀 Mulai Install", "a:pt:new").text("🧹 Uninstall", "a:pt:un").row().text("🎨 Pasang Tema", "a:pt:tm").text("🧽 Hapus Tema", "a:pt:tr").row();
+  kb.url("📦 Script GitHub", SCRIPT_URL).row();
   if (isAdmin(uid)) kb.text("🔑 Gemini API Key", "a:pt:key").text("🧾 Log Terakhir", "a:pt:log").row().text(`🌍 Publik: ${ptPublic ? "ON" : "OFF"}`, "a:pt:pub").row().text("⬅️ Panel Admin", "a:menu");
   else kb.text("🧾 Log Terakhir", "a:pt:log").row().text("🏠 Menu", "m:home");
   await screen(
@@ -1739,6 +1742,12 @@ async function showPtStep(ctx, s, err) {
   const e = err ? `❌ ${esc(err)}\n\n` : "";
   const pt = s.pt || {};
   const un = pt.mode === "un";
+  if (s.step === "pt_host" && pt.mode === "tr")
+    return screen(ctx, {
+      intro: `${e}🧽 <b>Hapus Tema</b>\nKirim <b>IP VPS</b> yang berisi panel Pterodactyl (port SSH bukan 22: <code>IP:port</code>)`,
+      head: ["Info", "Keterangan"],
+      data: [["Dilepas", "Tema dari daftar bot: " + THEMES.map((t) => t.name).join(", ")], ["Tetap", "Panel, data, dan Blueprint tidak dihapus"]],
+    }, new InlineKeyboard().text("✖ Batal", "a:pt"));
   if (s.step === "pt_host" && pt.mode === "th")
     return screen(ctx, {
       intro: `${e}🎨 <b>Pasang Tema</b>\nKirim <b>IP VPS</b> yang sudah berisi panel Pterodactyl (port SSH bukan 22: <code>IP:port</code>)`,
@@ -1786,6 +1795,13 @@ async function showPtStep(ctx, s, err) {
       head: ["Pilihan", "Nilai"], data: [["Panel", `${pt.name}.${pt.domain}`], ["Node", `${pt.node}.${pt.domain}`]],
     }, ptKbBack((kb) => saved && kb.text(`✅ ${saved}`, "a:pt:em:last").row()));
   }
+  if (s.step === "pt_trconfirm")
+    return screen(ctx, {
+      intro: "🧽 <b>Konfirmasi Hapus Tema</b>",
+      head: ["Info", "Nilai"],
+      data: [["VPS", `${pt.host}:${pt.port} (root)`], ["Dilepas", THEMES.map((t) => t.name).join(", ") + " (yang terpasang)"], ["Gemini AI", geminiKey ? "aktif" : "tidak aktif"]],
+      outro: "Panel kembali ke tampilan bawaan. Blueprint tetap terpasang. Bisa dipasang lagi kapan saja.",
+    }, new InlineKeyboard().text("🧽 Hapus Tema", "a:pt:trgo").row().text("⬅️ Kembali", "a:pt:back").text("✖ Batal", "a:pt"));
   if (s.step === "pt_thpick") {
     const kb = new InlineKeyboard();
     THEMES.forEach((t) => kb.text(`${t.name} • ${t.note}`, `a:pt:tp:${t.id}`).row());
@@ -1882,7 +1898,7 @@ async function ptText(ctx, s, text) {
     const raw = ctx.message.text.trim();
     const key = /BEGIN [A-Z ]*PRIVATE KEY/.test(raw);
     if (!key && (raw.length < 4 || raw.length > 200)) return showPtStep(ctx, s, "Password tidak valid.");
-    await setSess(uid, { pt: { ...pt, sec: seal(JSON.stringify(key ? { privateKey: raw } : { password: raw })), key }, step: pt.mode === "un" ? "pt_unconfirm" : pt.mode === "th" ? "pt_thpick" : "pt_domain" });
+    await setSess(uid, { pt: { ...pt, sec: seal(JSON.stringify(key ? { privateKey: raw } : { password: raw })), key }, step: pt.mode === "un" ? "pt_unconfirm" : pt.mode === "th" ? "pt_thpick" : pt.mode === "tr" ? "pt_trconfirm" : "pt_domain" });
     return showPtStep(ctx, await getSess(uid));
   }
   if (s.step === "pt_name") {
@@ -2097,6 +2113,57 @@ async function ptUnStart(ctx) {
   })().catch((e) => { ptJobs.delete(uid); console.error("[ptero] job uninstall error:", e); });
 }
 
+async function ptThemeRemoveStart(ctx) {
+  const uid = ctx.from.id;
+  const back = new InlineKeyboard().text("🦅 Install Panel", "a:pt");
+  const s = await getSess(uid);
+  const pt = s?.pt;
+  if (s?.step !== "pt_trconfirm" || !pt?.sec) return ptPanel(ctx);
+  if (ptJobs.has(uid)) return note(ctx, "❌ Gagal", "Prosesmu masih berjalan.", back);
+  if ([...ptJobs.values()].some((j) => j.ip === pt.host)) return note(ctx, "❌ Gagal", "VPS itu sedang diproses.", back);
+  if (!isAdmin(uid)) {
+    if (ptJobs.size >= PT_MAX_JOBS) return note(ctx, "⏳ Penuh", "Server sedang memproses proses lain. Coba lagi beberapa menit lagi.", back);
+    if (Date.now() - (ptLastStart.get(uid) || 0) < 60_000) return note(ctx, "⏳ Pelan-pelan", "Tunggu 1 menit sebelum mencoba lagi.", back);
+  }
+  ptLastStart.set(uid, Date.now());
+  let cred;
+  try { cred = JSON.parse(unseal(pt.sec)); } catch { return note(ctx, "❌ Gagal", "Sesi kedaluwarsa, ulangi dari awal.", back); }
+  await resetFlow(uid);
+  const abort = new AbortController();
+  const job = {
+    api: ctx.api, chat: ctx.chat.id, fqdn: pt.host, ip: pt.host, t0: Date.now(), abort, done: false, timer: null,
+    title: "🧽 <b>Hapus Tema</b>", stepNames: THEME_RM_STEPS,
+    steps: THEME_RM_STEPS.map(() => ({ s: "wait", note: "" })), lines: [], ai: [],
+  };
+  const first = await ctx.api.sendMessage(job.chat, ptRender(job), { parse_mode: "HTML", reply_markup: new InlineKeyboard().text("⛔ Hentikan", "a:pt:stop") });
+  job.mid = first.message_id;
+  ptJobs.set(uid, job);
+  job.tick = setInterval(() => ptTouch(job), 15000);
+  await note(ctx, "🧽 Dimulai", "Progres ada di pesan baru di bawah.", new InlineKeyboard().text("🦅 Install Panel", "a:pt").row().text("🏠 Menu", "m:home"));
+  (async () => {
+    const res = await themeRemoveStack(
+      { host: pt.host, port: pt.port, username: "root", ...cred, gemini, signal: abort.signal },
+      {
+        step: (i, st, n) => { const x = job.steps[i]; x.s = st; if (n !== undefined) x.note = String(n).slice(0, 120); ptTouch(job); },
+        fail: (m) => { job.steps.forEach((x) => { if (x.s === "run" || x.s === "ai") { x.s = "fail"; x.note = m.split("\n")[0].slice(0, 120); } }); },
+        log: (l) => { job.lines.push(l); if (job.lines.length > 20) job.lines.shift(); ptTouch(job); },
+        ai: (t) => { job.ai.push(t.slice(0, 200)); if (job.ai.length > 12) job.ai.shift(); ptTouch(job); },
+      }
+    );
+    job.done = true;
+    clearInterval(job.tick); clearTimeout(job.timer);
+    ptJobs.delete(uid);
+    ptLast.set(uid, { transcript: res.transcript, ok: res.ok, fqdn: `hapus-tema-${pt.host}`, at: new Date() });
+    await ptFlush(job);
+    const kbEnd = new InlineKeyboard().text("🧾 Log", "a:pt:log").text("🏠 Menu", "m:home");
+    await ctx.api.sendMessage(job.chat, res.ok
+      ? (res.nothing ? "✅ <b>Tidak ada tema yang terpasang</b>\nPanel sudah memakai tampilan bawaan." : `✅ <b>Tema dilepas</b>: ${res.removed.map((x) => esc(x)).join(", ")}\nMuat ulang panel dengan Ctrl+F5.`)
+      : `❌ <b>Hapus tema gagal</b>\n${esc(res.error.slice(0, 900))}\n\nAman diulang.`, {
+      parse_mode: "HTML", reply_markup: kbEnd.row().text("🦅 Install Panel", "a:pt"),
+    });
+  })().catch((e) => { ptJobs.delete(uid); console.error("[ptero] job hapus tema error:", e); });
+}
+
 async function ptThemeStart(ctx, themeId) {
   const uid = ctx.from.id;
   const back = new InlineKeyboard().text("🦅 Install Panel", "a:pt");
@@ -2209,6 +2276,13 @@ ptOnly("a:pt:tm", async (ctx) => {
   await showPtStep(ctx, await getSess(ctx.from.id));
 });
 ptOnly(/^a:pt:tp:(\w+)$/, (ctx) => ptThemeStart(ctx, ctx.match[1]));
+ptOnly("a:pt:tr", async (ctx) => {
+  if (ptJobs.size >= PT_MAX_JOBS && !isAdmin(ctx.from.id)) return ptPanel(ctx);
+  await resetFlow(ctx.from.id);
+  await setSess(ctx.from.id, { step: "pt_host", pt: { mode: "tr" } });
+  await showPtStep(ctx, await getSess(ctx.from.id));
+});
+ptOnly("a:pt:trgo", ptThemeRemoveStart);
 ptOnly("a:pt:go", ptStart);
 ptOnly("a:pt:un", async (ctx) => {
   if (ptJobs.size >= PT_MAX_JOBS && !isAdmin(ctx.from.id)) return ptPanel(ctx);

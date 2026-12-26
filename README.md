@@ -118,3 +118,8 @@ Menu **Install Panel → 🧹 Uninstall**. Bot login SSH ke VPS, lalu:
 
 ### Pasang Tema (terpisah)
 Menu **Install Panel → 🎨 Pasang Tema** memasang Blueprint + tema di VPS yang sudah punya panel (IP → password → pilih tema, langsung jalan). Tema lain dari daftar yang sudah terpasang otomatis dilepas. Aman diulang.
+
+### Hapus Tema & tombol Script GitHub
+- **Install Panel → 🧽 Hapus Tema**: melepas tema bot (Darkenate/Recolor/Abyss Purple) lewat `blueprint -remove` lalu memverifikasi. Panel, data, dan Blueprint tidak dihapus.
+- Tombol **📦 Script GitHub** di menu utama dan menu Install Panel mengarah ke repo kamu; ubah lewat env `SCRIPT_URL` (default `https://github.com/ditt12/subdomain`).
+- Catatan Nebula: repo `prplwtf/nebula` hanya berisi aset CDN, bukan kode tema (temanya berbayar di SourceXchange/BuiltByBit), jadi tidak ada di daftar.

@@ -18,6 +18,7 @@ const { Client } = ssh2;
 
 export const STEPS = ["Cek VPS", "DNS Cloudflare", "Install Panel + Wings", "Buat Node & config Wings", "Import Egg (Node.js, Python)", "Start Wings (node hijau)", "Tema (Blueprint)"];
 export const THEME_STEPS = ["Koneksi & cek panel", "Pasang Blueprint", "Pasang tema"];
+export const THEME_RM_STEPS = ["Koneksi & cek panel", "Lepas tema"];
 export const UN_STEPS = ["Koneksi & deteksi", "Uninstall lewat installer", "Bersihkan sisa & verifikasi"];
 const EGGS = [
   { file: new URL("./eggs/nodejs-moreno.json", import.meta.url), nest: "Node.js" },
@@ -839,7 +840,7 @@ tar xzf "$T/t.tgz" -C "$T/src" --strip-components=1
 [ -f "$T/src/conf.yml" ] || { echo "conf.yml tidak ada di repo tema"; exit 1; }
 F=.blueprint/extensions/blueprint/private/db/installed_extensions
 for old in ${THEMES.filter((t) => t.id !== th.id).map((t) => t.id).join(" ")}; do
-  if [ -f "$F" ] && tr '|,' '\\n\\n' < "$F" | grep -qx "$old"; then echo "melepas tema lama: $old"; blueprint -remove "$old" </dev/null || true; fi
+  if [ -f "$F" ] && tr '|,' '\\n\\n' < "$F" | grep -qx "$old"; then echo "melepas tema lama: $old"; echo y | blueprint -remove "$old" || true; fi
 done
 rm -f ${th.id}.blueprint
 (cd "$T/src" && zip -qr /var/www/pterodactyl/${th.id}.blueprint . -x '.git/*')
@@ -1001,6 +1002,65 @@ export async function uninstallStack(o, hooks = {}) {
   }
 }
 
+// Lepas semua tema dari daftar THEMES (Blueprint sendiri tidak dihapus)
+export function themeRemoveScript() {
+  return `cd /var/www/pterodactyl 2>/dev/null || { echo "panel tidak ada"; exit 1; }
+F=.blueprint/extensions/blueprint/private/db/installed_extensions
+[ -x /usr/local/bin/blueprint ] && [ -f "$F" ] || { echo "Blueprint belum terpasang, tidak ada tema"; echo THEME_NONE; exit 0; }
+for id in ${THEMES.map((t) => t.id).join(" ")}; do
+  if tr '|,' '\\n\\n' < "$F" | grep -qx "$id"; then echo "melepas tema: $id"; echo y | blueprint -remove "$id" || true; fi
+done
+echo THEME_REMOVE_RAN
+`;
+}
+export function verifyThemeRemovedScript() {
+  return `cd /var/www/pterodactyl 2>/dev/null || { echo THEME_LEFT:panel; exit 0; }
+F=.blueprint/extensions/blueprint/private/db/installed_extensions
+LEFT=""
+if [ -f "$F" ]; then for id in ${THEMES.map((t) => t.id).join(" ")}; do tr '|,' '\\n\\n' < "$F" | grep -qx "$id" && LEFT="$LEFT $id"; done; fi
+if [ -z "$LEFT" ]; then echo THEME_CLEAN; else echo "THEME_LEFT:$LEFT"; fi
+`;
+}
+
+export async function themeRemoveStack(o, hooks = {}) {
+  const eng = makeEngine(o, hooks, { mode: "install" });
+  const { h, log, remote, cancelled, ctx, run, guarded, transcript } = eng;
+  try {
+    h.step(0, "run");
+    await remote.connect();
+    log(`SSH tersambung ke ${o.host}:${o.port}`);
+    const pf = {};
+    for (const l of (await run(detectScript(), { timeoutMs: 60_000 })).out.split("\n")) {
+      const m = l.match(/^([A-Z_]+)=(.*)$/);
+      if (m) pf[m[1]] = m[2].trim();
+    }
+    if (pf.UID !== "0") throw new StepError("Login SSH harus sebagai root.");
+    if (!pf.PANEL) throw new StepError("Panel Pterodactyl tidak ditemukan di /var/www/pterodactyl pada VPS ini.");
+    ctx.sysinfo = `${pf.OS} ${pf.VER}`;
+    h.step(0, "ok", "panel ditemukan");
+    cancelled();
+    let was = "";
+    await guarded(1, {
+      name: "Lepas tema Blueprint",
+      command: "blueprint -remove <tema>",
+      exec: async () => { const r = await run(themeRemoveScript(), { timeoutMs: 20 * 60_000 }); was = r.out; return r; },
+      verify: async () => {
+        const r = await run(verifyThemeRemovedScript(), { timeoutMs: 60_000, onLine: () => {} });
+        return { ok: /THEME_CLEAN/.test(r.out), out: r.out };
+      },
+    });
+    const removed = [...was.matchAll(/melepas tema: (\w+)/g)].map((m) => THEMES.find((t) => t.id === m[1])?.name || m[1]);
+    return { ok: true, removed, nothing: removed.length === 0, transcript: transcript.join("\n") };
+  } catch (e) {
+    const msg = e.message || String(e);
+    h.fail(msg);
+    log(`GAGAL: ${msg}`);
+    return { ok: false, error: msg, transcript: transcript.join("\n"), cancelled: /Dibatalkan/.test(msg) };
+  } finally {
+    remote.destroy();
+  }
+}
+
 // Pasang tema di panel yang SUDAH terpasang (tanpa install ulang)
 export async function themeStack(o, hooks = {}) {
   const eng = makeEngine(o, hooks, { mode: "install" });
@@ -1055,4 +1115,4 @@ export async function themeStack(o, hooks = {}) {
 }
 
 // untuk pengujian
-export const _scripts = { PREFLIGHT, verifyInstallScript, nodeSetupScript, verifyNodeScript, wingsHealthScript, eggImportScript, verifyEggScript, blueprintInstallScript, themeInstallScript, verifyThemeScript, cleanupScript, verifyCleanScript, detectScript, EGG_PHP };
+export const _scripts = { PREFLIGHT, verifyInstallScript, nodeSetupScript, verifyNodeScript, wingsHealthScript, eggImportScript, verifyEggScript, blueprintInstallScript, themeInstallScript, verifyThemeScript, themeRemoveScript, verifyThemeRemovedScript, cleanupScript, verifyCleanScript, detectScript, EGG_PHP };
